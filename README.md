@@ -108,4 +108,6 @@ python -m pytest
 
 ## AI tools used
 
-- **Claude (Anthropic):** analyzed the sample data, wrote the pipeline, the tests, the documentation and the project page, and compared the anomaly detectors.
+- **Claude (Anthropic):** analyzed the sample data and wrote the pipeline, the tests, the documentation and the project page.
+
+I set the scope (the Data Engineering and AI Engineering extensions), chose the medallion layers, had the code rewritten in my own coding style and reviewed the result.
