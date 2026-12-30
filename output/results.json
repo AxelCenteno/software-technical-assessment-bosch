@@ -1,0 +1,282 @@
+{
+  "source": "sample_data.csv",
+  "metrics": {
+    "total_input_records": 2500,
+    "average_cycle_time": 60.65,
+    "total_defects": 383,
+    "production_count_by_machine": {
+      "MC-001": 291,
+      "MC-002": 301,
+      "MC-003": 294,
+      "MC-004": 293,
+      "MC-005": 299,
+      "MC-006": 298,
+      "MC-007": 305,
+      "MC-008": 301,
+      "UNASSIGNED": 2
+    },
+    "error_percentage": 0.72
+  },
+  "machines": [
+    {
+      "machine_id": "MC-001",
+      "produced": 291,
+      "completed": 269,
+      "rejected": 22,
+      "downtime": 21,
+      "defects": 46,
+      "average_cycle_time": 51.88,
+      "average_temperature": 38.36
+    },
+    {
+      "machine_id": "MC-002",
+      "produced": 301,
+      "completed": 278,
+      "rejected": 23,
+      "downtime": 12,
+      "defects": 56,
+      "average_cycle_time": 54.3,
+      "average_temperature": 40.96
+    },
+    {
+      "machine_id": "MC-003",
+      "produced": 294,
+      "completed": 274,
+      "rejected": 20,
+      "downtime": 19,
+      "defects": 50,
+      "average_cycle_time": 57.03,
+      "average_temperature": 42.2
+    },
+    {
+      "machine_id": "MC-004",
+      "produced": 293,
+      "completed": 271,
+      "rejected": 22,
+      "downtime": 20,
+      "defects": 47,
+      "average_cycle_time": 58.89,
+      "average_temperature": 44.03
+    },
+    {
+      "machine_id": "MC-005",
+      "produced": 299,
+      "completed": 279,
+      "rejected": 20,
+      "downtime": 11,
+      "defects": 52,
+      "average_cycle_time": 61.59,
+      "average_temperature": 45.6
+    },
+    {
+      "machine_id": "MC-006",
+      "produced": 298,
+      "completed": 270,
+      "rejected": 28,
+      "downtime": 14,
+      "defects": 59,
+      "average_cycle_time": 64.63,
+      "average_temperature": 47.58
+    },
+    {
+      "machine_id": "MC-007",
+      "produced": 305,
+      "completed": 290,
+      "rejected": 15,
+      "downtime": 7,
+      "defects": 40,
+      "average_cycle_time": 67.12,
+      "average_temperature": 49.09
+    },
+    {
+      "machine_id": "MC-008",
+      "produced": 301,
+      "completed": 284,
+      "rejected": 17,
+      "downtime": 11,
+      "defects": 33,
+      "average_cycle_time": 69.32,
+      "average_temperature": 51.07
+    },
+    {
+      "machine_id": "UNASSIGNED",
+      "produced": 2,
+      "completed": 2,
+      "rejected": 0,
+      "downtime": 0,
+      "defects": 0,
+      "average_cycle_time": 56.46,
+      "average_temperature": 48.96
+    }
+  ],
+  "data_quality": {
+    "records_with_errors": 18,
+    "issues": [
+      {
+        "row_number": 73,
+        "column": "cycle_time",
+        "issue": "missing",
+        "value": null
+      },
+      {
+        "row_number": 157,
+        "column": "temperature",
+        "issue": "missing",
+        "value": null
+      },
+      {
+        "row_number": 335,
+        "column": "cycle_time",
+        "issue": "negative",
+        "value": "-5.0"
+      },
+      {
+        "row_number": 386,
+        "column": "cycle_time",
+        "issue": "missing",
+        "value": null
+      },
+      {
+        "row_number": 422,
+        "column": "timestamp",
+        "issue": "invalid_format",
+        "value": "invalid_timestamp"
+      },
+      {
+        "row_number": 668,
+        "column": "temperature",
+        "issue": "out_of_range",
+        "value": "145.0"
+      },
+      {
+        "row_number": 907,
+        "column": "temperature",
+        "issue": "missing",
+        "value": null
+      },
+      {
+        "row_number": 982,
+        "column": "machine_id",
+        "issue": "missing",
+        "value": null
+      },
+      {
+        "row_number": 1129,
+        "column": "cycle_time",
+        "issue": "missing",
+        "value": null
+      },
+      {
+        "row_number": 1212,
+        "column": "defect_count",
+        "issue": "negative",
+        "value": "-1"
+      },
+      {
+        "row_number": 1446,
+        "column": "cycle_time",
+        "issue": "negative",
+        "value": "-5.0"
+      },
+      {
+        "row_number": 1722,
+        "column": "timestamp",
+        "issue": "invalid_format",
+        "value": "invalid_timestamp"
+      },
+      {
+        "row_number": 1766,
+        "column": "temperature",
+        "issue": "missing",
+        "value": null
+      },
+      {
+        "row_number": 1890,
+        "column": "temperature",
+        "issue": "out_of_range",
+        "value": "145.0"
+      },
+      {
+        "row_number": 1982,
+        "column": "machine_id",
+        "issue": "missing",
+        "value": null
+      },
+      {
+        "row_number": 2096,
+        "column": "cycle_time",
+        "issue": "missing",
+        "value": null
+      },
+      {
+        "row_number": 2212,
+        "column": "defect_count",
+        "issue": "negative",
+        "value": "-1"
+      },
+      {
+        "row_number": 2402,
+        "column": "record",
+        "issue": "duplicate",
+        "value": null
+      }
+    ]
+  },
+  "anomaly_detection": {
+    "anomalies": [
+      {
+        "row_number": 335,
+        "machine_id": "MC-006",
+        "feature": "cycle_time",
+        "value": -5.0,
+        "machine_median": 65.02,
+        "score": -9.8,
+        "found_by_validation": true
+      },
+      {
+        "row_number": 668,
+        "machine_id": "MC-003",
+        "feature": "temperature",
+        "value": 145.0,
+        "machine_median": 41.96,
+        "score": 29.5,
+        "found_by_validation": true
+      },
+      {
+        "row_number": 1446,
+        "machine_id": "MC-005",
+        "feature": "cycle_time",
+        "value": -5.0,
+        "machine_median": 61.57,
+        "score": -11.5,
+        "found_by_validation": true
+      },
+      {
+        "row_number": 1890,
+        "machine_id": "MC-001",
+        "feature": "temperature",
+        "value": 145.0,
+        "machine_median": 38.36,
+        "score": 29.0,
+        "found_by_validation": true
+      }
+    ],
+    "evaluation": [
+      {
+        "detector": "Robust z-score per machine",
+        "precision": 1.0,
+        "recall": 0.922
+      },
+      {
+        "detector": "Robust z-score, whole plant",
+        "precision": 1.0,
+        "recall": 0.392
+      },
+      {
+        "detector": "Isolation Forest",
+        "precision": 0.893,
+        "recall": 0.893
+      }
+    ]
+  }
+}
