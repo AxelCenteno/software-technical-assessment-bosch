@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manufacturing data intelligence</title>
+<meta name="claude:search" content="Project page for a production data pipeline. It shows five production metrics, cycle time and output for eight machines, the data errors found in a 2,500-record CSV, an anomaly detection model with its evaluation, the pipeline steps and how to run the code. White page with a green band and bar charts.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@500&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#07130d);--ink:light-dark(#0b0b10,#eafaf2);--soft:light-dark(#55605a,#a3b8ad);--line:light-dark(#d5ddd8,#24382e);--mist:light-dark(#eafaf2,#0e2018);--green:#00a862;--orange:light-dark(#f47230,#e76624)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+section,header,footer{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+section>*,header>*,footer>*{max-width:1160px;margin-inline:auto}
+h1,h2{font-family:"Space Grotesk",Inter,sans-serif;font-weight:500;line-height:1.08;text-wrap:balance}
+h1{font-size:clamp(32px,5.4vw,52px);margin-block:14px 0}
+h2{font-size:clamp(25px,3vw,34px);margin-block:0 16px}
+h3{font-size:17px;margin:0 0 4px}
+p{margin-block:0 18px}section>p>span{display:block;max-width:68ch}
+.mist{background:var(--mist)}
+.scroll,pre{overflow-x:auto}
+code,pre{font:14px/1.6 ui-monospace,Menlo,Consolas,monospace}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:10px 14px 10px 0;border-bottom:1px solid var(--line);vertical-align:top}
+td:first-child{white-space:nowrap}
+th{color:var(--soft);font-size:14px;font-weight:400}
+.n{text-align:right}
+</style>
+</head>
+<body>
+
+<header>
+  <div>Manufacturing data intelligence, by Axel Centeno</div>
+  <h1 id="headline"></h1>
+</header>
+
+<style>
+.band{background:var(--green);color:#0b0b10}
+.row{display:grid;grid-template-columns:72px 1fr 52px;gap:12px;align-items:center;margin-block:7px}
+.row b{font-weight:600;text-align:right}
+.bar{height:20px;background:#0b0b10;border-radius:0 4px 4px 0}
+</style>
+<section class="band">
+  <h2>Average cycle time by machine</h2>
+  <div id="cycle"></div>
+</section>
+
+<style>
+.kpis{display:grid;grid-template-columns:repeat(5,1fr);margin:0 auto}
+.kpis div{padding:4px 18px;border-left:1px solid var(--line)}
+.kpis div:first-child{border:0;padding-left:0}
+.kpis dt{font-size:14px;color:var(--soft)}
+.kpis dd{margin:0;font:500 clamp(28px,3.4vw,40px)/1.2 "Space Grotesk",sans-serif}
+@media(max-width:760px){.kpis{grid-template-columns:1fr 1fr;row-gap:20px}.kpis div:nth-child(odd){border:0;padding-left:0}}
+</style>
+<section>
+  <dl class="kpis" id="kpis"></dl>
+</section>
+
+<style>
+.key{display:flex;gap:20px;font-size:14px}
+.key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.stack{display:flex;gap:2px;height:20px}
+.stack i:last-child{border-radius:0 4px 4px 0}
+.track{width:46%}
+@media(max-width:600px){#quality td:first-child{white-space:normal}.track{width:30%}#production th,#production td{padding-right:8px;font-size:13px}}
+</style>
+<section class="mist">
+  <h2>Production count by machine</h2>
+  <p><span>A unit counts as produced when its cycle finished, whether it was completed or rejected. Two records have no machine ID, so they are reported apart instead of being guessed.</span></p>
+  <div class="key"><span><i style="background:var(--green)"></i>Completed</span><span><i style="background:var(--orange)"></i>Rejected</span></div>
+  <table id="production"><thead><tr><th>Machine</th><th class="track"></th><th class="n">Produced</th><th class="n">Rejected</th><th class="n">Downtime</th></tr></thead><tbody></tbody></table>
+</section>
+
+<section>
+  <h2 id="quality-title"></h2>
+  <p><span>Only the invalid value is blanked, so the rest of the record still counts. The original value and its line in the file stay in a separate issues table.</span></p>
+  <table id="quality"><thead><tr><th>Problem</th><th class="n">Records</th><th>Lines in the CSV</th></tr></thead><tbody></tbody></table>
+</section>
+
+<style>
+.two{display:grid;grid-template-columns:1fr 1fr;gap:clamp(28px,5vw,64px)}
+@media(max-width:860px){.two{grid-template-columns:1fr}}
+.meter{margin-bottom:18px}
+.meter .row{grid-template-columns:72px 1fr 52px;margin-block:4px;font-size:14px}
+.meter .bar{height:12px;background:var(--green)}
+.note{font-size:14px;color:var(--soft)}
+</style>
+<section class="mist">
+  <h2 id="anomaly-title"></h2>
+  <p><span>Every reading is compared with the median of its own machine and measured in units of that machine's typical spread. A reading more than 3.5 units away is an anomaly. The model does not see the validation rules, so it works as an independent check on them.</span></p>
+  <div class="two">
+    <div>
+      <h3>Readings flagged in this file</h3>
+      <table id="anomalies"><thead><tr><th>Line</th><th>Reading</th><th class="n">Value</th><th class="n">Usual</th><th class="n">Score</th></tr></thead><tbody></tbody></table>
+    </div>
+    <div>
+      <h3>How well it detects injected anomalies</h3>
+      <div id="evaluation"></div>
+      <p class="note">Average of 10 runs. Each run shifts 60 valid readings by 5 standard deviations. Isolation Forest is told the real share of anomalies; the z-scores are not.</p>
+    </div>
+  </div>
+</section>
+
+<style>
+.steps{list-style:none;padding:0;display:grid;grid-template-columns:repeat(6,1fr);gap:2px}
+.steps li{background:var(--green);color:#0b0b10;padding:16px 14px}
+.steps li:first-child{border-radius:6px 0 0 6px}.steps li:last-child{border-radius:0 6px 6px 0}
+.steps b{display:block;font:500 19px/1.2 "Space Grotesk",sans-serif;margin-bottom:6px}
+.steps span{font-size:14px;line-height:1.45;display:block}
+@media(max-width:860px){.steps{grid-template-columns:1fr}.steps li{border-radius:0!important}}
+</style>
+<section>
+  <h2>One command runs the whole pipeline</h2>
+  <ol class="steps">
+    <li><b>Read</b><span>Load the CSV as text and check its columns</span></li>
+    <li><b>Validate</b><span>List every missing, invalid or duplicated value</span></li>
+    <li><b>Clean</b><span>Blank invalid values and drop duplicates</span></li>
+    <li><b>Analyze</b><span>Calculate the five metrics and the machine summary</span></li>
+    <li><b>Detect</b><span>Score each reading against its own machine</span></li>
+    <li><b>Store</b><span>Write SQLite, results.json and this page</span></li>
+  </ol>
+</section>
+
+<style>
+.facts{display:grid;grid-template-columns:1fr 1fr;gap:22px clamp(28px,5vw,64px)}
+.facts p{margin:0}
+@media(max-width:760px){.facts{grid-template-columns:1fr}}
+</style>
+<section class="mist">
+  <h2>Choices behind the numbers</h2>
+  <div class="facts">
+    <div><h3>Average cycle time leaves out downtime</h3><p>Downtime records carry a cycle time of 0 because nothing was produced. Including them would lower the average from 60.65 to 57.87.</p></div>
+    <div><h3>Total defects ignores negative counts</h3><p>Two records report −1 defects. A plain sum of the column gives 381; the valid values add up to 383.</p></div>
+    <div><h3>Errors are data errors</h3><p>The error percentage counts records with at least one missing, invalid or duplicated value. Rejected units are a production result, not a data error.</p></div>
+    <div><h3>Temperature must be between 0 and 100</h3><p>The input does not define a limit. Two readings of 145 fall outside this range; every other reading is between 29 and 63.</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>Run it</h2>
+  <pre><code>pip install -r requirements.txt
+python src/main.py
+python -m pytest</code></pre>
+  <p><span>Built with Python, pandas, scikit-learn and SQLite. 29 automated tests cover each validation rule, edge cases, the detector and the full run, including a check that SQL returns the same metrics.</span></p>
+  <p class="note"><span>Claude (Anthropic) was used to analyze the data and to write the code, tests, documentation and this page. The README has the details.</span></p>
+</section>
+
+<script>
+{
+const results = __RESULTS__;
+const $ = id => document.getElementById(id);
+const esc = text => String(text).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const rows = (id, html) => $(id).tBodies[0].innerHTML = html.join('');
+const { metrics, machines, data_quality: quality, anomaly_detection: detection } = results;
+const label = { cycle_time: 'Cycle time', temperature: 'Temperature', machine_id: 'Machine ID', timestamp: 'Timestamp', defect_count: 'Defect count', product_id: 'Product ID', status: 'Production status', record: 'Whole record' };
+
+const named = machines.filter(m => m.machine_id !== 'UNASSIGNED' && m.average_cycle_time !== null);
+const byTime = [...named].sort((a, b) => a.average_cycle_time - b.average_cycle_time);
+const fastest = byTime[0], slowest = byTime.at(-1);
+const extra = Math.round((slowest.average_cycle_time / fastest.average_cycle_time - 1) * 100);
+$('headline').textContent = `${slowest.machine_id} takes ${extra}% longer per cycle than ${fastest.machine_id}`;
+
+$('cycle').innerHTML = named.map(m => `<div class="row"><span>${esc(m.machine_id)}</span><div class="bar" style="width:${m.average_cycle_time / slowest.average_cycle_time * 100}%"></div><b>${m.average_cycle_time.toFixed(2)}</b></div>`).join('');
+
+const produced = machines.reduce((total, m) => total + m.produced, 0);
+$('kpis').innerHTML = [
+  ['Input records', metrics.total_input_records.toLocaleString('en')],
+  ['Average cycle time', metrics.average_cycle_time],
+  ['Total defects', metrics.total_defects.toLocaleString('en')],
+  ['Units produced', produced.toLocaleString('en')],
+  ['Records with errors', `${metrics.error_percentage}%`],
+].map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join('');
+
+const most = Math.max(...machines.map(m => m.produced));
+rows('production', machines.map(m => `<tr><td>${m.machine_id === 'UNASSIGNED' ? 'No ID' : esc(m.machine_id)}</td><td class="track"><div class="stack"><i style="background:var(--green);width:${m.completed / most * 100}%"></i><i style="background:var(--orange);width:${m.rejected / most * 100}%"></i></div></td><td class="n">${m.produced}</td><td class="n">${m.rejected}</td><td class="n">${m.downtime}</td></tr>`));
+
+$('quality-title').textContent = `${quality.records_with_errors} of ${metrics.total_input_records.toLocaleString('en')} records have a data error`;
+const problems = {};
+for (const i of quality.issues) (problems[`${label[i.column]}: ${i.issue.replaceAll('_', ' ')}`] ??= []).push(i);
+rows('quality', Object.entries(problems).sort((a, b) => b[1].length - a[1].length).map(([name, found]) => `<tr><td>${esc(name)}</td><td class="n">${found.length}</td><td>${found.map(i => i.row_number).join(', ')}</td></tr>`));
+
+const known = detection.anomalies.filter(a => a.found_by_validation).length;
+$('anomaly-title').textContent = `The model finds ${detection.anomalies.length} anomalies, and validation had caught ${known === detection.anomalies.length ? 'all of them' : known}`;
+rows('anomalies', detection.anomalies.map(a => `<tr><td>${a.row_number}</td><td>${label[a.feature]}, ${esc(a.machine_id)}</td><td class="n">${a.value}</td><td class="n">${a.machine_median}</td><td class="n">${a.score}</td></tr>`));
+const meter = (name, value) => `<div class="row"><span>${name}</span><div class="bar" style="width:${value * 100}%"></div><b>${Math.round(value * 100)}%</b></div>`;
+$('evaluation').innerHTML = detection.evaluation.map(d => `<div class="meter">${esc(d.detector)}${meter('Precision', d.precision)}${meter('Recall', d.recall)}</div>`).join('');
+}
+</script>
+</body>
+</html>
