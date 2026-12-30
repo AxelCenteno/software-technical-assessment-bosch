@@ -2,77 +2,69 @@
 
 ## Modules
 
-| Module | Responsibility |
+| File | What it does |
 |---|---|
-| `src/main.py` | Reads the command-line options and runs the steps in order |
-| `src/processing.py` | Reads the CSV, converts types, finds errors and cleans the records |
-| `src/analytics.py` | Calculates the five metrics and the summary per machine |
-| `src/anomalies.py` | Detects unusual readings and evaluates the detector |
-| `src/storage.py` | Creates the SQLite tables and loads the data |
-| `src/report.py` | Writes `results.json` and the project page |
+| `src/main.py` | Runs the pipeline |
+| `src/processing.py` | Reads the CSV, finds errors and cleans the data |
+| `src/analytics.py` | Calculates the five metrics and the summary by machine |
+| `src/anomalies.py` | Detects anomalies and evaluates the model |
+| `src/storage.py` | Saves the SQLite database, the JSON and the project page |
 
-Each step receives data and returns data. Only `storage.py` and `report.py` write files, so the rest can be tested without them.
+## Medallion layers
 
-## Data flow
+```mermaid
+flowchart LR
+    CSV --> B[bronze_records]
+    B --> S[silver_records]
+    B --> I[silver_issues]
+    S --> M[gold_metrics]
+    I --> M
+    S --> C[gold_machines]
+    B --> A[gold_anomalies]
+```
 
-1. **Read.** Every column is loaded as text. This keeps the original value of anything that turns out to be invalid. The index is the line number in the CSV.
-2. **Parse.** Text becomes dates and numbers. What cannot be converted becomes null.
-3. **Validate.** Each rule produces rows in an issues table with the line, column, problem and original value.
-4. **Clean.** Invalid values become null and duplicated rows are dropped.
-5. **Analyze.** Metrics are calculated from the clean records.
-6. **Detect.** The detector scores the parsed records, before cleaning.
-7. **Store and report.** Results go to SQLite, JSON and HTML.
+| Layer | Table | Content |
+|---|---|---|
+| Bronze | `bronze_records` | Every record as text, with no corrections |
+| Silver | `silver_records` | Clean records with their final data types |
+| Silver | `silver_issues` | Errors found, with the original value |
+| Gold | `gold_metrics` | Metrics for the whole line |
+| Gold | `gold_machines` | Production count, downtime, defects and averages by machine |
+| Gold | `gold_anomalies` | Unusual readings and their score |
+
+`row_number` is the line number in the CSV. It links the layers, so any value can be traced back to the file. Each run replaces the tables, so running twice does not duplicate rows.
 
 ## Validation rules
 
 | Column | Rule |
 |---|---|
-| All columns | Value is present |
-| Timestamp | Matches `YYYY-MM-DD HH:MM:SS` |
+| All columns | Not empty |
+| Timestamp | Format `YYYY-MM-DD HH:MM:SS` |
 | Cycle time | Numeric and not negative |
 | Defect count | Whole number and not negative |
 | Temperature | Numeric and between 0 and 100 |
 | Production status | Completed, Rejected or Downtime |
-| Whole record | Not identical to an earlier one |
+| Record | Not a duplicate |
 
-## Database
+## Decisions
 
-| Table | One row per |
-|---|---|
-| `production_records` | Clean record. `row_number` is the primary key |
-| `data_quality_issues` | Error found, with its original value |
-| `anomalies` | Unusual reading, with its score and the machine's median |
+**Remove the invalid value, keep the record.** A record with an invalid timestamp still has a valid cycle time and defect count. Dropping the 18 records with errors would lose that data.
 
-`CHECK` constraints repeat the main rules, so the database rejects an invalid value even if the code lets it through. `row_number` links the three tables to each other and to the CSV.
-
-## Design decisions
-
-### Blank the invalid value, keep the record
-
-A record with an invalid timestamp still has a valid cycle time and defect count. Dropping the 18 records with errors would lose that information. Blanking only the invalid value lets each metric use every value it can trust.
-
-### Detect anomalies per machine
-
-Machines work at different levels: the average cycle time goes from 51.88 on MC-001 to 69.32 on MC-008. A reading of 69 is normal for one and high for the other. The detector therefore compares each reading with its own machine:
+**Detect anomalies by machine.** The average cycle time goes from 51.88 on MC-001 to 69.32 on MC-008, so a normal value for one machine is high for another. Each reading is compared with its own machine:
 
 ```
-score = (value − machine median) / (1.4826 × median absolute deviation)
+score = (value - median) / (1.4826 * median absolute deviation)
 ```
 
-The median and the median absolute deviation barely move when there are extreme values, unlike the mean and the standard deviation. The factor 1.4826 makes the result comparable to standard deviations. A score beyond ±3.5 is an anomaly.
+A score above 3.5 or below -3.5 is an anomaly. The median is used because extreme values barely change it.
 
-### Choose the simplest detector that works
+**Use the z-score instead of Isolation Forest.** Both were tested with 60 valid readings shifted by 5 standard deviations, 10 times:
 
-Each of 10 runs shifts 60 valid readings by 5 standard deviations and measures how many are found.
-
-| Detector | Precision | Recall |
+| Model | Precision | Recall |
 |---|---|---|
-| Robust z-score per machine | 100% | 92% |
-| Robust z-score, whole plant | 100% | 39% |
+| Z-score per machine | 100% | 92% |
 | Isolation Forest | 89% | 89% |
 
-The z-score per machine gives the best result, needs no training and explains each alert with a single number. Isolation Forest receives the per-machine scores and the real share of anomalies, which would not be known in production. It always flags that share, even when the data has no anomalies.
+The z-score is also easier to explain, and it does not need to know the share of anomalies in advance.
 
-### Score the data before cleaning
-
-The detector does not know the validation rules. It finds the four impossible readings by itself and nothing else, which confirms the rules from a second angle. It also shows that the remaining readings are all within the normal range of their machine.
+**Detect anomalies before cleaning.** The model uses the data before the invalid values are removed. It finds the same four impossible readings as the validation rules without knowing them.

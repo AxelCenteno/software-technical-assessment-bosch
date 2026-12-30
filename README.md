@@ -1,6 +1,6 @@
 # Manufacturing Data Intelligence
 
-A Python pipeline that turns raw production records into clean data, five production metrics and a list of anomalies. It covers two of the optional extensions: an ETL pipeline with SQLite (Data Engineering) and an anomaly detection model (AI Engineering).
+A Python pipeline that turns raw production records into clean data, five production metrics and a list of anomalies. It covers two of the optional extensions: an ETL pipeline that stores bronze, silver and gold layers in SQLite (Data Engineering) and an anomaly detection model (AI Engineering).
 
 **Project page:** https://axelcenteno.github.io/software-technical-assessment-bosch/
 
@@ -12,18 +12,13 @@ A production line logs one record per machine cycle: timestamp, machine, product
 
 ```mermaid
 flowchart LR
-    CSV[sample_data.csv] --> P[processing.py<br>read, validate, clean]
-    P --> A[analytics.py<br>five metrics]
-    P --> D[anomalies.py<br>detect, evaluate]
-    P --> S[storage.py<br>SQLite]
-    A --> R[report.py]
-    D --> S
-    D --> R
-    R --> J[results.json]
-    R --> W[docs/index.html]
+    CSV --> Bronze[Bronze<br>original records]
+    Bronze --> Silver[Silver<br>clean records and errors]
+    Silver --> Gold[Gold<br>metrics and anomalies]
+    Gold --> Output[SQLite, JSON and project page]
 ```
 
-`main.py` runs every step in order. [docs/architecture.md](docs/architecture.md) explains the modules, the database and the design decisions.
+[docs/architecture.md](docs/architecture.md) explains the files, the tables and the decisions.
 
 ## Technologies used
 
@@ -55,13 +50,13 @@ This writes:
 | File | Content |
 |---|---|
 | `output/results.json` | Metrics, machine summary, data errors, anomalies and detector evaluation |
-| `output/production.db` | SQLite database (not stored in Git, created on each run) |
+| `output/production.db` | SQLite database with bronze, silver and gold tables (not stored in Git, created on each run) |
 | `docs/index.html` | Project page with the results embedded |
 
 To process another file with the same columns:
 
 ```bash
-python src/main.py --input path/to/file.csv --output path/to/folder --page path/to/page.html
+python src/main.py --input path/to/file.csv
 ```
 
 ## Sample results
@@ -92,12 +87,12 @@ The anomaly detector finds four readings, two cycle times of −5 and two temper
 python -m pytest
 ```
 
-29 tests:
+35 tests:
 
 - **Validation and cleaning:** every rule, temperature limits, duplicates, blank text, missing columns and empty files
 - **Metrics:** a small file with known answers, a record with two errors counted once, and a file with no production
 - **Anomalies:** a value that is unusual for only one machine, normal readings, constant readings and downtime
-- **Full run:** metrics on the sample data, the same metrics calculated in SQL, and a second run that does not duplicate records
+- **Full run:** metrics on the sample data, original values kept in bronze, gold metrics that match silver, and a second run that does not duplicate rows
 
 ## Known limitations
 
@@ -108,7 +103,7 @@ python -m pytest
 - 67 completed units report one defect. They count as completed, and their defects are included in the total.
 - The detector checks each variable on its own, so it can miss a record where both are only slightly unusual.
 - There are no labeled anomalies, so the evaluation uses injected ones. They shift one variable at a time, which favors the z-score.
-- The database is rebuilt on every run. Loading new files on top of old ones would need an incremental load.
+- Each run replaces the tables. Adding new files to the existing data would need an incremental load.
 - The "Choices behind the numbers" text on the project page is written for the sample data.
 
 ## AI tools used
