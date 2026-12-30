@@ -2,6 +2,8 @@
 
 A Python pipeline that turns raw production records into clean data, five production metrics and a list of anomalies. It covers two of the optional extensions: an ETL pipeline with SQLite (Data Engineering) and an anomaly detection model (AI Engineering).
 
+**Project page:** https://axelcenteno.github.io/software-technical-assessment-bosch/
+
 ## Problem description
 
 A production line logs one record per machine cycle: timestamp, machine, product, cycle time, status, defect count and temperature. The file contains missing values, invalid formats, impossible readings and a duplicate, so adding up the columns as they come gives wrong results. The program finds those errors, cleans the data and reports metrics that can be traced back to the original file.
@@ -35,6 +37,8 @@ flowchart LR
 ## Installation instructions
 
 ```bash
+git clone https://github.com/AxelCenteno/software-technical-assessment-bosch.git
+cd software-technical-assessment-bosch
 python -m venv .venv
 source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
