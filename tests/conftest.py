@@ -4,10 +4,10 @@ HEADER = "Timestamp,Machine ID,Product ID,Cycle Time,Production Status,Defect Co
 
 
 @pytest.fixture
-def write_csv(tmp_path):
-    def write(*rows, header=HEADER):
-        path = tmp_path / "records.csv"
-        path.write_text("\n".join([header, *rows]) + "\n", encoding="utf-8")
+def create_csv(tmp_path):
+    def create(rows, header=HEADER):
+        path = tmp_path / "test.csv"
+        path.write_text("\n".join([header] + rows))
         return path
 
-    return write
+    return create

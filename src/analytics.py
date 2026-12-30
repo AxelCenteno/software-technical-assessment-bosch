@@ -1,50 +1,38 @@
 import pandas as pd
 
-from processing import PRODUCTION_STATUSES
-
-UNASSIGNED = "UNASSIGNED"
+from processing import PRODUCED
 
 
-def rounded(value):
-    return None if pd.isna(value) else round(float(value), 2)
+def summarize_machines(silver):
+    df = silver.copy()
+    df["machine_id"] = df["machine_id"].fillna("UNASSIGNED")
+    df["produced"] = df["status"].isin(PRODUCED)
+    df["completed"] = df["status"] == "Completed"
+    df["rejected"] = df["status"] == "Rejected"
+    df["downtime"] = df["status"] == "Downtime"
+    df.loc[~df["produced"], "cycle_time"] = None
 
-
-def summarize_machines(cleaned):
-    """Production, downtime and averages per machine."""
-    status = cleaned["status"]
-    records = cleaned.assign(
-        machine_id=cleaned["machine_id"].fillna(UNASSIGNED),
-        produced=status.isin(PRODUCTION_STATUSES),
-        completed=status == "Completed",
-        rejected=status == "Rejected",
-        downtime=status == "Downtime",
-        cycle_time=cleaned["cycle_time"].where(status.isin(PRODUCTION_STATUSES)),
+    df_machines = df.groupby("machine_id", as_index=False).agg(
+        produced=("produced", "sum"),
+        completed=("completed", "sum"),
+        rejected=("rejected", "sum"),
+        downtime=("downtime", "sum"),
+        defects=("defect_count", "sum"),
+        average_cycle_time=("cycle_time", "mean"),
+        average_temperature=("temperature", "mean"),
     )
-    return (
-        records.groupby("machine_id")
-        .agg(
-            produced=("produced", "sum"),
-            completed=("completed", "sum"),
-            rejected=("rejected", "sum"),
-            downtime=("downtime", "sum"),
-            defects=("defect_count", "sum"),
-            average_cycle_time=("cycle_time", "mean"),
-            average_temperature=("temperature", "mean"),
-        )
-        .round(2)
-        .reset_index()
-    )
+    return df_machines.round(2)
 
 
-def calculate_metrics(raw, cleaned, issues, machines):
-    """The five required metrics."""
-    produced = cleaned["status"].isin(PRODUCTION_STATUSES)
+def calculate_metrics(bronze, silver, issues, machines):
+    produced = silver[silver["status"].isin(PRODUCED)]
+    average = produced["cycle_time"].mean()
+    records_with_errors = issues["row_number"].nunique()
+
     return {
-        "total_input_records": len(raw),
-        "average_cycle_time": rounded(cleaned.loc[produced, "cycle_time"].mean()),
-        "total_defects": int(cleaned["defect_count"].sum()),
-        "production_count_by_machine": {
-            machine: int(count) for machine, count in zip(machines["machine_id"], machines["produced"])
-        },
-        "error_percentage": rounded(issues["row_number"].nunique() / len(raw) * 100),
+        "total_input_records": len(bronze),
+        "average_cycle_time": None if pd.isna(average) else round(float(average), 2),
+        "total_defects": int(silver["defect_count"].sum()),
+        "production_count_by_machine": machines.set_index("machine_id")["produced"].to_dict(),
+        "error_percentage": round(records_with_errors / len(bronze) * 100, 2),
     }

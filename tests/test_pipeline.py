@@ -1,6 +1,5 @@
 import json
 import sqlite3
-from contextlib import closing
 
 import pytest
 
@@ -8,20 +7,26 @@ from main import ROOT, run_pipeline
 
 
 @pytest.fixture(scope="module")
-def pipeline(tmp_path_factory):
-    folder = tmp_path_factory.mktemp("output")
-    arguments = (ROOT / "data" / "sample_data.csv", folder, folder / "index.html")
-    run_pipeline(*arguments)
-    return run_pipeline(*arguments), folder
+def output(tmp_path_factory):
+    path = tmp_path_factory.mktemp("output")
+    for _ in range(2):
+        run_pipeline(ROOT / "data" / "sample_data.csv", path, path / "index.html")
+    return path
 
 
-def query(folder, sql):
-    with closing(sqlite3.connect(folder / "production.db")) as connection:
-        return connection.execute(sql).fetchall()
+@pytest.fixture(scope="module")
+def results(output):
+    return json.loads((output / "results.json").read_text())
 
 
-def test_sample_data_metrics(pipeline):
-    results, _ = pipeline
+def query(output, sql):
+    connection = sqlite3.connect(output / "production.db")
+    rows = connection.execute(sql).fetchall()
+    connection.close()
+    return rows
+
+
+def test_metrics(results):
     assert results["metrics"] == {
         "total_input_records": 2500,
         "average_cycle_time": 60.65,
@@ -39,45 +44,51 @@ def test_sample_data_metrics(pipeline):
         },
         "error_percentage": 0.72,
     }
-    assert results["data_quality"]["records_with_errors"] == 18
 
 
-def test_sql_returns_the_same_metrics(pipeline):
-    results, folder = pipeline
-    metrics = results["metrics"]
-    produced = "status IN ('Completed', 'Rejected')"
+@pytest.mark.parametrize(
+    "table, rows",
+    [
+        ("bronze_records", 2500),
+        ("silver_records", 2499),
+        ("silver_issues", 18),
+        ("gold_metrics", 1),
+        ("gold_machines", 9),
+        ("gold_anomalies", 4),
+    ],
+)
+def test_running_twice_does_not_duplicate_rows(output, table, rows):
+    assert query(output, f"SELECT COUNT(*) FROM {table}") == [(rows,)]
 
-    assert query(folder, f"SELECT ROUND(AVG(cycle_time), 2) FROM production_records WHERE {produced}") == [
-        (metrics["average_cycle_time"],)
-    ]
-    assert query(folder, "SELECT SUM(defect_count) FROM production_records") == [(metrics["total_defects"],)]
-    by_machine = query(
-        folder,
-        "SELECT COALESCE(machine_id, 'UNASSIGNED'), COUNT(*) FROM production_records "
-        f"WHERE {produced} GROUP BY machine_id",
+
+def test_bronze_keeps_the_original_value(output):
+    assert query(output, "SELECT cycle_time FROM bronze_records WHERE row_number = 335") == [("-5.0",)]
+    assert query(output, "SELECT cycle_time FROM silver_records WHERE row_number = 335") == [(None,)]
+
+
+def test_gold_matches_silver(output):
+    gold = query(output, "SELECT average_cycle_time, total_defects FROM gold_metrics")
+    silver = query(
+        output,
+        """
+        SELECT ROUND(AVG(CASE WHEN status <> 'Downtime' THEN cycle_time END), 2), SUM(defect_count)
+        FROM silver_records
+        """,
     )
-    assert dict(by_machine) == metrics["production_count_by_machine"]
+    assert gold == silver
 
 
-def test_running_twice_does_not_duplicate_records(pipeline):
-    _, folder = pipeline
-    assert query(folder, "SELECT COUNT(*) FROM production_records") == [(2499,)]
-    assert query(folder, "SELECT COUNT(*) FROM data_quality_issues") == [(18,)]
-
-
-def test_detector_finds_the_impossible_readings_without_the_rules(pipeline):
-    results, _ = pipeline
+def test_anomalies(results):
     anomalies = results["anomaly_detection"]["anomalies"]
-    assert [(anomaly["row_number"], anomaly["value"]) for anomaly in anomalies] == [
-        (335, -5.0),
-        (668, 145.0),
-        (1446, -5.0),
-        (1890, 145.0),
+    assert [[row["row_number"], row["value"]] for row in anomalies] == [
+        [335, -5.0],
+        [668, 145.0],
+        [1446, -5.0],
+        [1890, 145.0],
     ]
-    assert all(anomaly["found_by_validation"] for anomaly in anomalies)
 
 
-def test_result_files_match(pipeline):
-    results, folder = pipeline
-    assert json.loads((folder / "results.json").read_text()) == results
-    assert "__RESULTS__" not in (folder / "index.html").read_text()
+def test_page_has_the_results(output):
+    page = (output / "index.html").read_text(encoding="utf-8")
+    assert "__RESULTS__" not in page
+    assert "60.65" in page

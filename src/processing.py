@@ -9,79 +9,70 @@ COLUMNS = {
     "Defect Count": "defect_count",
     "Temperature": "temperature",
 }
-NUMERIC_COLUMNS = ["cycle_time", "defect_count", "temperature"]
-PRODUCTION_STATUSES = ["Completed", "Rejected"]
-VALID_STATUSES = PRODUCTION_STATUSES + ["Downtime"]
-TEMPERATURE_RANGE = (0, 100)
+NUMERIC = ["cycle_time", "defect_count", "temperature"]
+PRODUCED = ["Completed", "Rejected"]
+STATUS = ["Completed", "Rejected", "Downtime"]
+MIN_TEMPERATURE = 0
+MAX_TEMPERATURE = 100
 
 
-def read_records(path):
-    """Read the CSV as text, indexed by its line number in the file."""
-    raw = pd.read_csv(path, dtype=str)
-    missing = [column for column in COLUMNS if column not in raw.columns]
+def read_data(path):
+    df = pd.read_csv(path, dtype=str)
+
+    missing = [col for col in COLUMNS if col not in df.columns]
     if missing:
-        raise ValueError(f"Missing columns: {', '.join(missing)}")
-    if raw.empty:
-        raise ValueError("The input file has no records")
+        raise ValueError(f"Missing columns: {missing}")
+    if df.empty:
+        raise ValueError("The file has no records")
 
-    raw = raw[list(COLUMNS)].rename(columns=COLUMNS)
-    raw = raw.apply(lambda column: column.str.strip()).replace("", None)
-    raw.index = pd.RangeIndex(2, len(raw) + 2, name="row_number")
-    return raw
+    df = df[list(COLUMNS)].rename(columns=COLUMNS)
+    for col in df.columns:
+        df[col] = df[col].str.strip().replace("", None)
 
-
-def parse_records(raw):
-    """Convert text to dates and numbers. Values that cannot be converted become null."""
-    parsed = raw.copy()
-    parsed["timestamp"] = pd.to_datetime(
-        raw["timestamp"], format="%Y-%m-%d %H:%M:%S", errors="coerce"
-    )
-    for column in NUMERIC_COLUMNS:
-        parsed[column] = pd.to_numeric(raw[column], errors="coerce")
-    return parsed
+    # Line number in the CSV (line 1 is the header)
+    df.insert(0, "row_number", df.index + 2)
+    return df
 
 
-def find_issues(raw, parsed):
-    """Return one row per problem found: where it is, what it is and the original value."""
-    checks = []
-    for column in COLUMNS.values():
-        checks.append((column, "missing", raw[column].isna()))
-        checks.append((column, "invalid_format", raw[column].notna() & parsed[column].isna()))
-
-    low, high = TEMPERATURE_RANGE
-    temperature = parsed["temperature"]
-    checks += [
-        ("status", "unknown_value", raw["status"].notna() & ~raw["status"].isin(VALID_STATUSES)),
-        ("cycle_time", "negative", parsed["cycle_time"] < 0),
-        ("defect_count", "negative", parsed["defect_count"] < 0),
-        ("defect_count", "not_an_integer", parsed["defect_count"] % 1 > 0),
-        ("temperature", "out_of_range", (temperature < low) | (temperature > high)),
-        ("record", "duplicate", raw.duplicated()),
-    ]
-
-    issues = [
-        pd.DataFrame(
-            {
-                "row_number": raw.index[failed],
-                "column": column,
-                "issue": issue,
-                "value": None if column == "record" else raw.loc[failed, column].to_numpy(),
-            }
-        )
-        for column, issue, failed in checks
-        if failed.any()
-    ]
-    if not issues:
-        return pd.DataFrame(columns=["row_number", "column", "issue", "value"])
-    return pd.concat(issues).sort_values("row_number", ignore_index=True)
+def change_types(bronze):
+    df = bronze.copy()
+    df["timestamp"] = pd.to_datetime(df["timestamp"], format="%Y-%m-%d %H:%M:%S", errors="coerce")
+    for col in NUMERIC:
+        df[col] = pd.to_numeric(df[col], errors="coerce")
+    return df
 
 
-def clean_records(parsed, issues):
-    """Blank out only the invalid values and drop duplicated rows."""
-    cleaned = parsed.copy()
-    for column in COLUMNS.values():
-        invalid_rows = issues.loc[issues["column"] == column, "row_number"]
-        cleaned.loc[invalid_rows, column] = None
+def find_issues(bronze, typed):
+    rules = []
+    for col in COLUMNS.values():
+        rules.append([col, "missing", bronze[col].isna()])
+        rules.append([col, "invalid_format", bronze[col].notna() & typed[col].isna()])
 
-    duplicates = issues.loc[issues["issue"] == "duplicate", "row_number"]
-    return cleaned.drop(index=duplicates).astype({"defect_count": "Int64"})
+    temperature = typed["temperature"]
+    rules.append(["status", "unknown_value", bronze["status"].notna() & ~bronze["status"].isin(STATUS)])
+    rules.append(["cycle_time", "negative", typed["cycle_time"] < 0])
+    rules.append(["defect_count", "negative", typed["defect_count"] < 0])
+    rules.append(["defect_count", "not_an_integer", typed["defect_count"] % 1 > 0])
+    rules.append(["temperature", "out_of_range", (temperature < MIN_TEMPERATURE) | (temperature > MAX_TEMPERATURE)])
+    rules.append(["record", "duplicate", bronze.duplicated(subset=list(COLUMNS.values()))])
+
+    issues = []
+    for col, issue, failed in rules:
+        for _, row in bronze[failed].iterrows():
+            issues.append([row["row_number"], col, issue, row.get(col)])
+
+    df = pd.DataFrame(issues, columns=["row_number", "column", "issue", "value"])
+    return df.sort_values("row_number", ignore_index=True)
+
+
+def clean_data(typed, issues):
+    df = typed.copy()
+    for _, issue in issues.iterrows():
+        row = df["row_number"] == issue["row_number"]
+        if issue["issue"] == "duplicate":
+            df = df[~row].copy()
+        else:
+            df.loc[row, issue["column"]] = None
+
+    df["defect_count"] = df["defect_count"].astype("Int64")
+    return df

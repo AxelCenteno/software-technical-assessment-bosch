@@ -99,13 +99,13 @@ th{color:var(--soft);font-size:14px;font-weight:400}
     <div>
       <h3>How well it detects injected anomalies</h3>
       <div id="evaluation"></div>
-      <p class="note">Average of 10 runs. Each run shifts 60 valid readings by 5 standard deviations. Isolation Forest is told the real share of anomalies; the z-scores are not.</p>
+      <p class="note">Average of 10 runs. Each run shifts 60 valid readings by 5 standard deviations. Isolation Forest is told the real share of anomalies; the z-score is not.</p>
     </div>
   </div>
 </section>
 
 <style>
-.steps{list-style:none;padding:0;display:grid;grid-template-columns:repeat(6,1fr);gap:2px}
+.steps{list-style:none;padding:0;margin-bottom:36px;display:grid;grid-template-columns:repeat(6,1fr);gap:2px}
 .steps li{background:var(--green);color:#0b0b10;padding:16px 14px}
 .steps li:first-child{border-radius:6px 0 0 6px}.steps li:last-child{border-radius:0 6px 6px 0}
 .steps b{display:block;font:500 19px/1.2 "Space Grotesk",sans-serif;margin-bottom:6px}
@@ -120,8 +120,10 @@ th{color:var(--soft);font-size:14px;font-weight:400}
     <li><b>Clean</b><span>Blank invalid values and drop duplicates</span></li>
     <li><b>Analyze</b><span>Calculate the five metrics and the machine summary</span></li>
     <li><b>Detect</b><span>Score each reading against its own machine</span></li>
-    <li><b>Store</b><span>Write SQLite, results.json and this page</span></li>
+    <li><b>Store</b><span>Write the SQLite layers, results.json and this page</span></li>
   </ol>
+  <h3>Three layers in SQLite, linked by the line number in the CSV</h3>
+  <table id="layers"><thead><tr><th>Layer</th><th>What it holds</th><th class="n">Rows</th></tr></thead><tbody></tbody></table>
 </section>
 
 <style>
@@ -144,7 +146,7 @@ th{color:var(--soft);font-size:14px;font-weight:400}
   <pre><code>pip install -r requirements.txt
 python src/main.py
 python -m pytest</code></pre>
-  <p><span>Built with Python, pandas, scikit-learn and SQLite. 29 automated tests cover each validation rule, edge cases, the detector and the full run, including a check that SQL returns the same metrics.</span></p>
+  <p><span>Built with Python, pandas, scikit-learn and SQLite. 35 automated tests cover the validation rules, edge cases, the model and the full run.</span></p>
   <p class="note"><span>Claude (Anthropic) was used to analyze the data and to write the code, tests, documentation and this page. The README has the details.</span></p>
 </section>
 
@@ -181,6 +183,17 @@ $('quality-title').textContent = `${quality.records_with_errors} of ${metrics.to
 const problems = {};
 for (const i of quality.issues) (problems[`${label[i.column]}: ${i.issue.replaceAll('_', ' ')}`] ??= []).push(i);
 rows('quality', Object.entries(problems).sort((a, b) => b[1].length - a[1].length).map(([name, found]) => `<tr><td>${esc(name)}</td><td class="n">${found.length}</td><td>${found.map(i => i.row_number).join(', ')}</td></tr>`));
+
+const total = metrics.total_input_records;
+const duplicates = quality.issues.filter(i => i.issue === 'duplicate').length;
+rows('layers', [
+  ['Bronze', 'Every record as text, with no corrections', total],
+  ['Silver', 'Clean records', total - duplicates],
+  ['Silver', 'Errors found, with their original value', quality.issues.length],
+  ['Gold', 'Plant-wide metrics', 1],
+  ['Gold', 'Summary by machine', machines.length],
+  ['Gold', 'Anomalies', detection.anomalies.length],
+].map(([layer, holds, count]) => `<tr><td>${layer}</td><td>${holds}</td><td class="n">${count.toLocaleString('en')}</td></tr>`));
 
 const known = detection.anomalies.filter(a => a.found_by_validation).length;
 $('anomaly-title').textContent = `The model finds ${detection.anomalies.length} anomalies, and validation had caught ${known === detection.anomalies.length ? 'all of them' : known}`;

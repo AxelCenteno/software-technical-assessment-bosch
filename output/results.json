@@ -263,14 +263,9 @@
     ],
     "evaluation": [
       {
-        "detector": "Robust z-score per machine",
+        "detector": "Z-score per machine",
         "precision": 1.0,
         "recall": 0.922
-      },
-      {
-        "detector": "Robust z-score, whole plant",
-        "precision": 1.0,
-        "recall": 0.392
       },
       {
         "detector": "Isolation Forest",

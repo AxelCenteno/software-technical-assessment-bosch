@@ -3,84 +3,70 @@ import pandas as pd
 from sklearn.ensemble import IsolationForest
 from sklearn.metrics import precision_score, recall_score
 
-from processing import PRODUCTION_STATUSES
+from processing import PRODUCED
 
 FEATURES = ["cycle_time", "temperature"]
-THRESHOLD = 3.5
-MAD_TO_STD = 1.4826
-
-EVALUATION_RUNS = 10
-INJECTED_ANOMALIES = 60
-INJECTED_SHIFT = 5
+LIMIT = 3.5
 
 
-def score_records(records, groups):
-    """Robust z-score: distance to the group median, in units of its typical spread."""
-    values = records[FEATURES]
-    deviation = values - values.groupby(groups).transform("median")
-    spread = MAD_TO_STD * deviation.abs().groupby(groups).transform("median")
-    return deviation / spread.where(spread > 0)
+def calculate_scores(df):
+    scores = pd.DataFrame(index=df.index)
+    for col in FEATURES:
+        median = df.groupby("machine_id")[col].transform("median")
+        deviation = df[col] - median
+        mad = deviation.abs().groupby(df["machine_id"]).transform("median")
+        # 1.4826 converts the median absolute deviation to standard deviations
+        scores[col] = deviation / (1.4826 * mad.where(mad > 0))
+    return scores
 
 
-def detect_anomalies(parsed):
-    """Readings that are unusual for the machine that produced them."""
-    produced = parsed[parsed["status"].isin(PRODUCTION_STATUSES)]
-    scores = score_records(produced, produced["machine_id"])
-    medians = produced.groupby("machine_id")[FEATURES].transform("median")
+def detect_anomalies(typed):
+    df = typed[typed["status"].isin(PRODUCED)]
+    scores = calculate_scores(df)
+    medians = df.groupby("machine_id")[FEATURES].median()
 
     anomalies = []
-    for feature in FEATURES:
-        unusual = scores[feature].abs() > THRESHOLD
-        anomalies.append(
-            pd.DataFrame(
+    for col in FEATURES:
+        for i, row in df[scores[col].abs() > LIMIT].iterrows():
+            anomalies.append(
                 {
-                    "machine_id": produced.loc[unusual, "machine_id"],
-                    "feature": feature,
-                    "value": produced.loc[unusual, feature],
-                    "machine_median": medians.loc[unusual, feature].round(2),
-                    "score": scores.loc[unusual, feature].round(1),
+                    "row_number": row["row_number"],
+                    "machine_id": row["machine_id"],
+                    "feature": col,
+                    "value": row[col],
+                    "machine_median": round(medians.loc[row["machine_id"], col], 2),
+                    "score": round(scores.loc[i, col], 1),
                 }
             )
-        )
-    return pd.concat(anomalies).sort_index().reset_index()
+
+    columns = ["row_number", "machine_id", "feature", "value", "machine_median", "score"]
+    return pd.DataFrame(anomalies, columns=columns).sort_values("row_number", ignore_index=True)
 
 
-def inject_anomalies(records, rng):
-    """Shift random readings by a fixed number of standard deviations of their machine."""
-    altered = records.copy()
-    rows = rng.choice(records.index, INJECTED_ANOMALIES, replace=False)
-    spread = records.groupby("machine_id")[FEATURES].transform("std")
-    for row in rows:
-        feature = rng.choice(FEATURES)
-        direction = rng.choice([-1, 1])
-        altered.loc[row, feature] += direction * INJECTED_SHIFT * spread.loc[row, feature]
-    return altered, records.index.isin(rows)
+def evaluate_model(silver, runs=10, anomalies=60, shift=5):
+    df = silver[silver["status"].isin(PRODUCED)].dropna(subset=["machine_id"] + FEATURES)
+    std = df.groupby("machine_id")[FEATURES].transform("std")
 
-
-def evaluate_detectors(cleaned):
-    """Average precision and recall of three detectors on injected anomalies."""
-    valid = cleaned[cleaned["status"].isin(PRODUCTION_STATUSES)]
-    valid = valid.dropna(subset=["machine_id"] + FEATURES)
     results = []
+    for seed in range(runs):
+        rng = np.random.default_rng(seed)
+        df_test = df.copy()
+        rows = rng.choice(df.index, anomalies, replace=False)
+        for i in rows:
+            col = rng.choice(FEATURES)
+            df_test.loc[i, col] += rng.choice([-1, 1]) * shift * std.loc[i, col]
 
-    for seed in range(EVALUATION_RUNS):
-        records, expected = inject_anomalies(valid, np.random.default_rng(seed))
-        by_machine = score_records(records, records["machine_id"])
-        plant_wide = score_records(records, pd.Series("plant", index=records.index))
-        forest = IsolationForest(contamination=expected.mean(), random_state=seed)
-
+        expected = df_test.index.isin(rows)
+        scores = calculate_scores(df_test)
+        forest = IsolationForest(contamination=anomalies / len(df), random_state=seed)
         predictions = {
-            "Robust z-score per machine": (by_machine.abs() > THRESHOLD).any(axis=1),
-            "Robust z-score, whole plant": (plant_wide.abs() > THRESHOLD).any(axis=1),
-            "Isolation Forest": forest.fit_predict(by_machine) == -1,
+            "Z-score per machine": (scores.abs() > LIMIT).any(axis=1),
+            "Isolation Forest": forest.fit_predict(scores) == -1,
         }
-        for detector, predicted in predictions.items():
-            results.append(
-                {
-                    "detector": detector,
-                    "precision": precision_score(expected, predicted, zero_division=0),
-                    "recall": recall_score(expected, predicted),
-                }
-            )
+        for model, predicted in predictions.items():
+            precision = precision_score(expected, predicted)
+            recall = recall_score(expected, predicted)
+            results.append({"detector": model, "precision": precision, "recall": recall})
 
-    return pd.DataFrame(results).groupby("detector", sort=False).mean().round(3).reset_index()
+    df_results = pd.DataFrame(results)
+    return df_results.groupby("detector", as_index=False, sort=False).mean().round(3)

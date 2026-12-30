@@ -3,60 +3,66 @@ import json
 import sys
 from pathlib import Path
 
+import pandas as pd
+
 from analytics import calculate_metrics, summarize_machines
-from anomalies import detect_anomalies, evaluate_detectors
-from processing import clean_records, find_issues, parse_records, read_records
-from report import to_records, write_page, write_results
-from storage import load_database
+from anomalies import detect_anomalies, evaluate_model
+from processing import change_types, clean_data, find_issues, read_data
+from storage import save_database, save_json, save_page
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def run_pipeline(input_path, output_dir, page_path):
-    raw = read_records(input_path)
-    parsed = parse_records(raw)
-    issues = find_issues(raw, parsed)
-    cleaned = clean_records(parsed, issues)
+def to_records(df):
+    return json.loads(df.to_json(orient="records"))
 
-    machines = summarize_machines(cleaned)
-    anomalies = detect_anomalies(parsed)
 
+def run_pipeline(input_path, output_path, page_path):
+    bronze = read_data(input_path)
+    typed = change_types(bronze)
+    issues = find_issues(bronze, typed)
+    silver = clean_data(typed, issues)
+
+    machines = summarize_machines(silver)
+    metrics = calculate_metrics(bronze, silver, issues, machines)
+    anomalies = detect_anomalies(typed)
+    anomalies["found_by_validation"] = anomalies["row_number"].isin(issues["row_number"])
+
+    tables = {
+        "bronze_records": bronze,
+        "silver_records": silver,
+        "silver_issues": issues,
+        "gold_metrics": pd.DataFrame([metrics]).drop(columns="production_count_by_machine"),
+        "gold_machines": machines,
+        "gold_anomalies": anomalies,
+    }
     results = {
         "source": input_path.name,
-        "metrics": calculate_metrics(raw, cleaned, issues, machines),
+        "metrics": metrics,
         "machines": to_records(machines),
         "data_quality": {
             "records_with_errors": issues["row_number"].nunique(),
             "issues": to_records(issues),
         },
         "anomaly_detection": {
-            "anomalies": to_records(
-                anomalies.assign(found_by_validation=anomalies["row_number"].isin(issues["row_number"]))
-            ),
-            "evaluation": to_records(evaluate_detectors(cleaned)),
+            "anomalies": to_records(anomalies),
+            "evaluation": to_records(evaluate_model(silver)),
         },
     }
 
-    output_dir.mkdir(parents=True, exist_ok=True)
-    load_database(output_dir / "production.db", cleaned, issues, anomalies)
-    write_results(output_dir / "results.json", results)
-    write_page(ROOT / "templates" / "page.html", page_path, results)
+    save_database(output_path / "production.db", tables)
+    save_json(output_path / "results.json", results)
+    save_page(ROOT / "templates" / "page.html", page_path, results)
     return results
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Process production records and report metrics.")
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
     parser.add_argument("--input", type=Path, default=ROOT / "data" / "sample_data.csv")
-    parser.add_argument("--output", type=Path, default=ROOT / "output")
-    parser.add_argument("--page", type=Path, default=ROOT / "docs" / "index.html")
     args = parser.parse_args()
 
     try:
-        results = run_pipeline(args.input, args.output, args.page)
-    except (OSError, ValueError) as error:
+        results = run_pipeline(args.input, ROOT / "output", ROOT / "docs" / "index.html")
+    except (FileNotFoundError, ValueError) as error:
         sys.exit(f"Error: {error}")
     print(json.dumps(results["metrics"], indent=2))
-
-
-if __name__ == "__main__":
-    main()
